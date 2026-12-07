@@ -33,6 +33,22 @@ const SECRET_QUERY_PARAMETER_NAMES = new Set([
 ]);
 const BEARER_TOKEN_PATTERN = /^(\s*Bearer)(\s+)(.*?)(\s*)$/i;
 
+/**
+ * Match one policy element: either self-closing, or up to its own closing tag.
+ * Without the self-closing branch, a lazy match that starts at
+ * `<set-header name="Authorization" exists-action="delete" />` would run on to the
+ * next `</set-header>` and treat that element's value as the secret header's value.
+ */
+function policyElementPattern(tagName: string): RegExp {
+  return new RegExp(
+    `<${tagName}\\b(?:"[^"]*"|'[^']*'|[^'">/]|/(?!>))*(?:/>|>[\\s\\S]*?</${tagName}>)`,
+    'gi'
+  );
+}
+
+const SET_HEADER_ELEMENT_PATTERN = policyElementPattern('set-header');
+const SET_QUERY_PARAMETER_ELEMENT_PATTERN = policyElementPattern('set-query-parameter');
+
 export interface PolicySecretFinding {
   location: string;
 }
@@ -134,7 +150,7 @@ export function redactPolicySecrets(
 
   let redacted = policyContent;
 
-  redacted = redacted.replace(/<set-header\b[\s\S]*?<\/set-header>/gi, (setHeaderBlock) => {
+  redacted = redacted.replace(SET_HEADER_ELEMENT_PATTERN, (setHeaderBlock) => {
     const nameMatch = /\bname\s*=\s*["']([^"']+)["']/i.exec(setHeaderBlock);
     const headerName = nameMatch?.[1]?.toLowerCase();
     if (!headerName || !SECRET_HEADER_NAMES.has(headerName)) {
@@ -161,7 +177,7 @@ export function redactPolicySecrets(
     );
   });
 
-  redacted = redacted.replace(/<set-query-parameter\b[\s\S]*?<\/set-query-parameter>/gi, (setQueryBlock) => {
+  redacted = redacted.replace(SET_QUERY_PARAMETER_ELEMENT_PATTERN, (setQueryBlock) => {
     const nameMatch = /\bname\s*=\s*["']([^"']+)["']/i.exec(setQueryBlock);
     const parameterName = nameMatch?.[1]?.toLowerCase();
     if (!parameterName || !SECRET_QUERY_PARAMETER_NAMES.has(parameterName)) {
