@@ -176,5 +176,57 @@ describe('secret-redactor', () => {
       expect(redactedContent).toBe(policyXml);
       expect(findings).toEqual([]);
     });
+
+    it('should not treat the next element value as the value of a self-closing secret header', () => {
+      const policyXml = `<policies>
+    <inbound>
+      <set-header name="Authorization" exists-action="delete" />
+      <set-query-parameter name="code" exists-action="delete" />
+      <return-response>
+        <set-header name="Content-Type" exists-action="override">
+          <value>application/json; charset=utf-8</value>
+        </set-header>
+        <set-query-parameter name="format" exists-action="override">
+          <value>json</value>
+        </set-query-parameter>
+      </return-response>
+    </inbound>
+  </policies>`;
+
+      const { redactedContent, findings } = redactPolicySecrets(policyXml);
+
+      expect(redactedContent).toBe(policyXml);
+      expect(findings).toEqual([]);
+    });
+
+    it('should still redact a literal secret header that follows a self-closing one', () => {
+      const policyXml = `<policies>
+    <inbound>
+      <set-header name="Authorization" exists-action="delete"/>
+      <set-header name="api-key" exists-action="override"><value>KEY_LITERAL</value></set-header>
+    </inbound>
+  </policies>`;
+
+      const { redactedContent, findings } = redactPolicySecrets(policyXml);
+
+      expect(redactedContent).toContain('<set-header name="Authorization" exists-action="delete"/>');
+      expect(redactedContent).toContain(`<set-header name="api-key" exists-action="override"><value>${REDACTION_MARKER}</value></set-header>`);
+      expect(findings.map((f) => f.location)).toEqual(['set-header[api-key]']);
+    });
+
+    it('should redact a literal secret header that follows a self-closing non-secret header', () => {
+      const policyXml = `<policies>
+    <inbound>
+      <set-header name="X-Forwarded-For" exists-action="delete" />
+      <set-header name="Authorization" exists-action="override"><value>Bearer TOKEN_LITERAL</value></set-header>
+    </inbound>
+  </policies>`;
+
+      const { redactedContent, findings } = redactPolicySecrets(policyXml);
+
+      expect(redactedContent).not.toContain('TOKEN_LITERAL');
+      expect(redactedContent).toContain(`<value>Bearer ${REDACTION_MARKER}</value>`);
+      expect(findings.map((f) => f.location)).toEqual(['set-header[authorization]']);
+    });
   });
 });
